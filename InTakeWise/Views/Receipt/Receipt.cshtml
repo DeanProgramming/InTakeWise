@@ -127,9 +127,9 @@
                             </div>
                             <div class="menu-action-sub">
                                 @(Model.IsSample ? "Reset the five sample grocery items • no upload or AI call" : "Prefill five sample grocery items • no upload or AI call")
-                        </div>
-                    </a>
-                                        }
+                            </div>
+                        </a>
+                    }
                 </div>
 
                 @if (!ViewData.ModelState.IsValid)
@@ -208,9 +208,9 @@
                             <div class="menu-action-title">No items to review yet</div>
                             <div class="menu-action-sub">
                                 @(isDemo ? "Use the built-in demo receipt above to load its simulated results." : "Upload a receipt, load the fictional sample, or add an item manually.")
+                            </div>
                         </div>
-                    </div>
-                                        }
+                    }
 
                     <div id="receiptRows" class="pantry-list">
                         @for (int i = 0; i < Model.Items.Count - 1; i++)
@@ -291,6 +291,11 @@
                                     Review the simulated result above. Adding, editing, and saving pantry items is disabled.
                                 </span>
                             </div>
+                        }
+                        else if (Model.SubmissionId == Guid.Empty)
+                        {
+                            <a asp-controller="Receipt" asp-action="Index" asp-route-returnUrl="@Model.ReturnUrl"
+                               class="menu-action menu-primary-btn">Start a new receipt</a>
                         }
                         else
                         {
