@@ -1,5 +1,6 @@
 ﻿using InTakeWise.Data;
 using InTakeWise.Models;
+using InTakeWise.Services;
 using InTakeWise.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -327,7 +328,7 @@ namespace InTakeWise.Controllers
                     step3.CurrentFitnessGoal);
 
             SetMacroTargets(
-                ref existing,
+                existing,
                 step1.WeightInKg,
                 step3.CurrentFitnessGoal,
                 gymCalories,
@@ -545,85 +546,27 @@ namespace InTakeWise.Controllers
             return Math.Clamp(bf, 2.0, 60.0);
         }
 
-        static double ProteinPerKg(FitnessGoal g) => g switch
-        {
-            FitnessGoal.HeavyCut => 2.2,
-            FitnessGoal.LightCut => 2.0,
-            FitnessGoal.Maintain => 1.8,
-            FitnessGoal.LightBulk => 1.7,
-            FitnessGoal.HeavyBulk => 1.6,
-            _ => 1.8
-        };
-
-        static double FatPerKg(FitnessGoal g) => g switch
-        {
-            FitnessGoal.HeavyCut or FitnessGoal.LightCut => 0.7,
-            FitnessGoal.Maintain => 0.8,
-            FitnessGoal.LightBulk or FitnessGoal.HeavyBulk => 0.9,
-            _ => 0.8
-        };
-
-        static int ClampInt(int v, int lo, int hi) => Math.Max(lo, Math.Min(hi, v));
-
-        static int FiberFromCalories(int cals)
-            => ClampInt((int)Math.Round(14.0 * (cals / 1000.0)), 25, 45);
-
-        static int CarbsFrom(int calories, int p, int f)
-        {
-            var remaining = calories - (p * 4) - (f * 9);
-            return Math.Max(0, (int)Math.Round(remaining / 4.0));
-        }
-
         private static void SetMacroTargets(
-            ref UsersInformation existing,
+            UsersInformation existing,
             double weightKg,
             FitnessGoal goal,
             int gymCalories,
-            int nonGymCalories,
-            bool carbBumpOnGymDays = true)
+            int nonGymCalories)
         {
-
-
-            var protein = (int)Math.Round(weightKg * ProteinPerKg(goal));
-            protein = ClampInt(protein, 90, 220);
-
-            // Fat scaled by bodyweight with a minimum floor
-            var fatBase = (int)Math.Round(weightKg * FatPerKg(goal));
-            var fatMin = Math.Max((int)Math.Round(weightKg * 0.6), 40);
-            var fatGym = Math.Max(fatBase, fatMin);
-            var fatNonGym = Math.Max(fatBase, fatMin);
-
-            var fiberGym = FiberFromCalories(gymCalories);
-            var fiberNonGym = FiberFromCalories(nonGymCalories);
-
-
-
-            var carbsGym = CarbsFrom(gymCalories, protein, fatGym);
-            var carbsNonGym = CarbsFrom(nonGymCalories, protein, fatNonGym);
-
-            if (carbBumpOnGymDays && carbsGym > 0)
-            {
-                var bump = (int)Math.Round(carbsGym * 0.15);
-                var bumpCals = bump * 4;
-
-                var fatReduction = (int)Math.Round(bumpCals / 9.0);
-                var newFatGym = Math.Max(fatGym - fatReduction, fatMin);
-
-                fatGym = newFatGym;
-                carbsGym = CarbsFrom(gymCalories, protein, fatGym);
-            }
+            var gym = MacroTargetCalculator.Calculate(gymCalories, weightKg, goal, gymDay: true);
+            var rest = MacroTargetCalculator.Calculate(nonGymCalories, weightKg, goal, gymDay: false);
 
             existing.CaloriesTargetGymDay = gymCalories;
-            existing.ProteinTargetGymDay = protein;
-            existing.FatTargetGymDay = fatGym;
-            existing.CarbsTargetGymDay = carbsGym;
-            existing.FiberTargetGymDay = fiberGym;
+            existing.ProteinTargetGymDay = gym.Protein;
+            existing.FatTargetGymDay = gym.Fat;
+            existing.CarbsTargetGymDay = gym.Carbs;
+            existing.FiberTargetGymDay = gym.Fiber;
 
             existing.CaloriesTargetNonGymDay = nonGymCalories;
-            existing.ProteinTargetNonGymDay = protein;
-            existing.FatTargetNonGymDay = fatNonGym;
-            existing.CarbsTargetNonGymDay = carbsNonGym;
-            existing.FiberTargetNonGymDay = fiberNonGym;
+            existing.ProteinTargetNonGymDay = rest.Protein;
+            existing.FatTargetNonGymDay = rest.Fat;
+            existing.CarbsTargetNonGymDay = rest.Carbs;
+            existing.FiberTargetNonGymDay = rest.Fiber;
         }
 
         private static (int gymCalories, int nonGymCalories) ComputeCaloriesFromRoughEstimate(
