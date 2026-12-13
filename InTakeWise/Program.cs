@@ -84,6 +84,7 @@ builder.Services.AddSingleton<IAiLogResponseParser, AiLogResponseParser>();
 builder.Services.AddSingleton<IShoppingPlanResponseParser, ShoppingPlanResponseParser>();
 
 builder.Services.AddScoped<IPantryUnitService, PantryUnitService>();
+builder.Services.AddScoped<ReceiptSubmissionService>();
 builder.Services.AddScoped<IDemoAiGuard, DemoAiGuard>();
 builder.Services.AddScoped<IReceiptImageAnalyzer, OpenAiReceiptImageAnalyzer>();
 

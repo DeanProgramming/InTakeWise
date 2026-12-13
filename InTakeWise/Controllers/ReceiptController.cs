@@ -1,6 +1,4 @@
-﻿using InTakeWise.Data;
-using InTakeWise.Models;
-using InTakeWise.Security;
+﻿using InTakeWise.Security;
 using InTakeWise.Services;
 using InTakeWise.Validation;
 using InTakeWise.ViewModels;
@@ -19,24 +17,18 @@ namespace InTakeWise.Controllers
     {
         private readonly ILogger<ReceiptController> _logger;
         private readonly UserManager<IdentityUser> _userManager;
-        private readonly ApplicationDbContext _db;
-        private readonly IPantryUnitService _pantryUnitService;
+        private readonly ReceiptSubmissionService _submissions;
         private readonly IReceiptImageAnalyzer _receiptImageAnalyzer;
-        private readonly DbContextOptions<ApplicationDbContext> _dbOptions;
 
         public ReceiptController(
             ILogger<ReceiptController> logger,
             UserManager<IdentityUser> userManager,
-            ApplicationDbContext db,
-            DbContextOptions<ApplicationDbContext> dbOptions,
-            IPantryUnitService pantryUnitService,
+            ReceiptSubmissionService submissions,
             IReceiptImageAnalyzer receiptImageAnalyzer)
         {
             _logger = logger;
             _userManager = userManager;
-            _db = db;
-            _dbOptions = dbOptions;
-            _pantryUnitService = pantryUnitService;
+            _submissions = submissions;
             _receiptImageAnalyzer = receiptImageAnalyzer;
         }
 
@@ -158,7 +150,7 @@ namespace InTakeWise.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> SaveToPantryInfo(ReceiptViewModel model, CancellationToken cancellationToken = default)            
+        public async Task<IActionResult> SaveToPantryInfo(ReceiptViewModel model, CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -170,6 +162,12 @@ namespace InTakeWise.Controllers
 
             model.ReturnUrl = GetSafeReturnUrl(model.ReturnUrl);
             model.Items ??= new List<PantryItemInputViewModel>();
+
+            if (model.SubmissionId == Guid.Empty)
+            {
+                return RejectSubmission(model, StatusCodes.Status400BadRequest,
+                    "This form is missing a valid receipt ID. Start a new receipt to continue.");
+            }
 
             var rows = model.Items.Where(RowHasAnyValue).ToList();
 
@@ -238,137 +236,35 @@ namespace InTakeWise.Controllers
                 return View("Receipt", model);
             }
 
-            var mergeResult = _pantryUnitService.MergeRowsByFoodName(rows);
-
-            if (mergeResult.HasErrors)
-            {
-                foreach (var error in mergeResult.Errors)
-                {
-                    ModelState.AddModelError("", error);
-                }
-
-                model.Items = rows;
-                EnsureBlankRow(model);
-                return View("Receipt", model);
-            }
-
-            var mergedReceiptRows = mergeResult.Rows;
-
-            var strategy = _db.Database.CreateExecutionStrategy();
-
             try
             {
-                var saved = await strategy.ExecuteAsync(async () =>
+                var result = await _submissions.SaveAsync(userId, model.SubmissionId, rows, cancellationToken);
+
+                if (result.Status == ReceiptSaveStatus.Conflict)
                 {
-                    // A new context is required for each retry attempt.
-                    await using var db =
-                        new ApplicationDbContext(_dbOptions);
+                    return RejectSubmission(model, StatusCodes.Status409Conflict,
+                        "This receipt was already saved with different items. Your pantry has not changed.");
+                }
 
-                    await using var transaction =
-                        await db.Database.BeginTransactionAsync(
-                            cancellationToken);
-
-                    var foodMap = await GetOrCreateFoodItemsAsync(db, mergedReceiptRows.Select(x => x.Name), cancellationToken);
-
-                    // Generate IDs for newly created FoodItems.
-                    await db.SaveChangesAsync(cancellationToken);
-
-                    var existingPantry = await db.PantryItems
-                        .Include(x => x.FoodItem)
-                        .Where(x => x.UserId == userId)
-                        .ToListAsync(cancellationToken);
-
-                    foreach (var receiptRow in mergedReceiptRows)
+                if (result.Status == ReceiptSaveStatus.Invalid)
+                {
+                    foreach (var error in result.Errors)
                     {
-                        var cleanName = FoodItemNameNormalizer.CleanDisplayName(receiptRow.Name);
-                        var normalizedName = FoodItemNameNormalizer.NormalizeName(receiptRow.Name);
-                        var food = foodMap[normalizedName];
-
-                        var existingMatches = existingPantry
-                            .Where(x =>
-                                x.FoodItem != null &&
-                                x.FoodItem.NormalizedName ==
-                                normalizedName)
-                            .ToList();
-
-                        if (existingMatches.Count == 0)
-                        {
-                            var newPantryItem = new PantryItem
-                            {
-                                UserId = userId,
-                                FoodItemId = food.Id,
-                                Quantity = receiptRow.Quantity ?? 0,
-                                Unit = receiptRow.Unit.Trim()
-                            };
-
-                            db.PantryItems.Add(newPantryItem);
-                            existingPantry.Add(newPantryItem);
-
-                            continue;
-                        }
-
-                        var mergeExistingResult = _pantryUnitService.MergeWithExisting(
-                                                            cleanName,
-                                                            receiptRow.Quantity ?? 0m,
-                                                            receiptRow.Unit,
-                                                            existingMatches.Select(x =>
-                                                                new PantryQuantityItem
-                                                                {
-                                                                    Quantity = x.Quantity,
-                                                                    Unit = x.Unit
-                                                                }));
-
-                        if (mergeExistingResult.HasErrors)
-                        {
-                            foreach (var error in mergeExistingResult.Errors)
-                            {
-                                ModelState.AddModelError("", error);
-                            }
-
-                            break;
-                        }
-
-                        var keeper = existingMatches.First();
-
-                        keeper.FoodItemId = food.Id;
-                        keeper.Quantity = mergeExistingResult.Quantity;
-                        keeper.Unit = mergeExistingResult.Unit;
-                        var duplicates = existingMatches.Skip(1).ToList();
-
-                        if (duplicates.Count > 0)
-                        {
-                            db.PantryItems.RemoveRange(duplicates);
-
-                            foreach (var duplicate in duplicates)
-                            {
-                                existingPantry.Remove(duplicate);
-                            }
-                        }
+                        ModelState.AddModelError("", error);
                     }
 
-                    if (!ModelState.IsValid)
-                    {
-                        return false;
-                    }
-
-                    await db.SaveChangesAsync(cancellationToken);
-
-                    await transaction.CommitAsync(cancellationToken);
-
-                    return true;
-                });
-
-                if (!saved)
-                {
                     model.Items = rows;
                     EnsureBlankRow(model);
-
                     return View("Receipt", model);
                 }
 
-                TempData["PantrySaved"] = model.IsSample ? "Fictional sample receipt items added to pantry." : "Receipt items added to pantry.";
+                TempData["PantrySaved"] = result.Status == ReceiptSaveStatus.AlreadySaved
+                    ? "This receipt was already saved. Your pantry has not changed."
+                    : model.IsSample
+                        ? "Fictional sample receipt items added to pantry."
+                        : "Receipt items added to pantry.";
 
-                return RedirectToAction("Index", "Pantry", new { returnUrl = GetPantryParentReturnUrl(model.ReturnUrl)});
+                return RedirectToAction("Index", "Pantry", new { returnUrl = GetPantryParentReturnUrl(model.ReturnUrl) });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -394,54 +290,21 @@ namespace InTakeWise.Controllers
             }
         }
 
-        private static async Task<Dictionary<string, FoodItem>> GetOrCreateFoodItemsAsync(ApplicationDbContext db, IEnumerable<string> rawNames, CancellationToken cancellationToken = default)
+        private ViewResult RejectSubmission(ReceiptViewModel model, int statusCode, string message)
         {
-            var rawNameList = rawNames
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .ToList();
-
-            var normalizedNames = rawNameList
-                .Select(FoodItemNameNormalizer.NormalizeName)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-
-            var existingFoods = await db.FoodItems
-                .Where(x =>
-                    normalizedNames.Contains(x.NormalizedName))
-                    .ToListAsync(cancellationToken);
-
-            var foodMap = existingFoods.ToDictionary(
-                x => x.NormalizedName,
-                StringComparer.Ordinal);
-
-            foreach (var rawName in rawNameList)
-            {
-                var cleanName = FoodItemNameNormalizer.CleanDisplayName(rawName);
-
-                var normalizedName = FoodItemNameNormalizer.NormalizeName(rawName);
-
-                if (foodMap.ContainsKey(normalizedName))
-                {
-                    continue;
-                }
-
-                var newFood = new FoodItem
-                {
-                    Name = cleanName,
-                    NormalizedName = normalizedName
-                };
-
-                db.FoodItems.Add(newFood);
-                foodMap[normalizedName] = newFood;
-            }
-
-            return foodMap;
+            Response.StatusCode = statusCode;
+            ModelState.Remove(nameof(ReceiptViewModel.SubmissionId));
+            model.SubmissionId = Guid.Empty;
+            ModelState.AddModelError("", message);
+            EnsureBlankRow(model);
+            return View("Receipt", model);
         }
 
         private ReceiptViewModel CreateReceiptModel(string? returnUrl)
         {
             return new ReceiptViewModel
             {
+                SubmissionId = Guid.NewGuid(),
                 ReturnUrl = GetSafeReturnUrl(returnUrl)
             };
         }

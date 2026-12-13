@@ -192,6 +192,7 @@
                       class="pantry-form">
                     @Html.AntiForgeryToken()
 
+                    <input type="hidden" asp-for="SubmissionId" />
                     <input type="hidden" asp-for="ReturnUrl" />
                     <input type="hidden" asp-for="IsSample" />
                     <input type="hidden" asp-for="WasPhotoAnalysed" />

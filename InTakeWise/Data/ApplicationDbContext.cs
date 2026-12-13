@@ -1,6 +1,7 @@
 ﻿using InTakeWise.Helper;
 using InTakeWise.Models;
 using InTakeWise.Validation;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +18,7 @@ namespace InTakeWise.Data
         public DbSet<UsersInformation> UsersInformation => Set<UsersInformation>();
         public DbSet<FoodItem> FoodItems => Set<FoodItem>();
         public DbSet<PantryItem> PantryItems => Set<PantryItem>();
+        public DbSet<ReceiptSubmission> ReceiptSubmissions => Set<ReceiptSubmission>();
         public DbSet<MealLogEntry> MealLogs => Set<MealLogEntry>();
         public DbSet<WorkoutLogEntry> WorkoutLogs => Set<WorkoutLogEntry>();
         public DbSet<ShoppingList> ShoppingLists => Set<ShoppingList>();
@@ -120,6 +122,20 @@ namespace InTakeWise.Data
                     table.HasCheckConstraint(
                         "CK_PantryItems_Quantity_NonNegative",
                         "[Quantity] >= 0"));
+            });
+
+            modelBuilder.Entity<ReceiptSubmission>(entity =>
+            {
+                entity.Property(x => x.UserId).HasMaxLength(450).IsRequired();
+                entity.Property(x => x.PayloadHash).HasMaxLength(32).IsRequired();
+
+                entity.HasIndex(x => new { x.UserId, x.SubmissionId })
+                    .IsUnique();
+
+                entity.HasOne<IdentityUser>()
+                    .WithMany()
+                    .HasForeignKey(x => x.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<MealLogEntry>(entity =>

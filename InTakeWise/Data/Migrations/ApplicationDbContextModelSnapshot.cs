@@ -163,6 +163,35 @@ namespace InTakeWise.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("InTakeWise.Models.ReceiptSubmission", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<byte[]>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varbinary(32)");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "SubmissionId")
+                        .IsUnique();
+
+                    b.ToTable("ReceiptSubmissions");
+                });
+
             modelBuilder.Entity("InTakeWise.Models.ShoppingList", b =>
                 {
                     b.Property<int>("Id")
@@ -642,6 +671,15 @@ namespace InTakeWise.Data.Migrations
                     b.Navigation("FoodItem");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("InTakeWise.Models.ReceiptSubmission", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("InTakeWise.Models.ShoppingList", b =>
