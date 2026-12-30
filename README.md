@@ -14,13 +14,13 @@ The project combines traditional web application engineering with guarded OpenAI
 
 Select **Try the demo** on the login page to explore a fictional profile, meal and workout logs, pantry contents, and a generated shopping and meal plan.
 
-The public demo is deliberately **read-only**:
+The public demo is deliberately **read-only**.
 
-- no account or password is required
-- all displayed health and nutrition data is fictional
-- write requests and account-management routes are blocked
-- live OpenAI generation is disabled
-- pre-generated sample results remain available if OpenAI is unavailable
+- No account or password is required
+- All displayed health and nutrition data is fictional
+- Write requests and account-management routes are blocked
+- Live OpenAI generation is disabled
+- Pre-generated sample results remain available if OpenAI is unavailable
 
 ## Overview
 
@@ -36,6 +36,7 @@ The application uses **SQL Server** through **Entity Framework Core**, **ASP.NET
 - Confirmed-account requirement and failed-login lockout protection
 - Three-step onboarding flow for personal details, activity level, gym days, and fitness goal
 - Separate calorie and macro targets for gym and non-gym days
+- Whole-gram macro calculations that match daily calorie targets while respecting minimum protein and fat requirements
 - Estimated weight and body-fat projections
 
 ### AI-assisted meal and workout logging
@@ -62,6 +63,8 @@ The application uses **SQL Server** through **Entity Framework Core**, **ASP.NET
 - Compatible unit conversion across `mg`, `g`, `kg`, `ml`, and `l`
 - Support for item, tin, can, pack, and bottle counts
 - Clear validation when incompatible units cannot be combined
+- Optimistic concurrency checks to prevent outdated pantry edits from overwriting newer changes
+- Conflict notifications prompting users to review the latest pantry contents before saving again
 
 ### Receipt photo import
 
@@ -69,10 +72,13 @@ The application uses **SQL Server** through **Entity Framework Core**, **ASP.NET
 - Extract food and drink lines using OpenAI vision
 - Reject unrelated or unreadable images safely
 - Review, edit, add, or remove extracted rows before saving
+- Validate up to 100 pantry items per submission
 - Merge confirmed items into existing pantry quantities transactionally
+- Prevent duplicate pantry updates when the same receipt submission is retried
+- Detect conflicting changes to previously saved submissions
 - Load a built-in fictional receipt when a real image is not available
 
-Receipt images are processed for the current request and are not saved by InTakeWise. Only the reviewed pantry rows are persisted when the user confirms them.
+Receipt images are processed for the current request and are not saved by InTakeWise. When the user confirms a receipt, the application stores the reviewed pantry items alongside a submission identifier and payload hash for duplicate detection.
 
 ### Shopping and meal planning
 
@@ -87,7 +93,9 @@ Receipt images are processed for the current request and are not saved by InTake
 
 ### 1. Set up a profile
 
-The guided profile wizard records age, gender selection, height, weight, normal activity level, gym days, and fitness goal. A dedicated nutrition service then calculates gym-day and non-gym-day targets.
+The guided profile wizard records age, gender selection, height, weight, normal activity level, gym days, and fitness goal. InTakeWise then calculates gym-day and non-gym-day calorie targets.
+
+A dedicated macro calculator distributes these calories across protein, carbohydrates, and fat, accounting for the user's weight, fitness goal, and training schedule.
 
 ### 2. Log a meal or workout
 
@@ -96,6 +104,10 @@ The user writes a plain-language description. InTakeWise validates the input, re
 ### 3. Build the pantry
 
 Pantry items can be entered manually or extracted from a receipt photograph. Food names are normalised and compatible quantities are merged to prevent duplicate stock records.
+
+Each pantry update increments a user-specific version number. If the pantry has changed since the user opened the page, outdated edits are rejected to protect newer changes.
+
+Receipt submissions use a unique submission identifier and a hash of the reviewed items to prevent repeated requests from adding the same quantities twice.
 
 ### 4. Generate the current-week plan
 
@@ -111,7 +123,7 @@ flowchart TD
     Services --> AI["Guarded OpenAI integrations"]
 ```
 
-The application is organised into the following areas:
+The application is organised into four areas.
 
 1. **Presentation layer**
    - MVC controllers and Razor views
@@ -119,10 +131,10 @@ The application is organised into the following areas:
    - Focused JavaScript modules for form rows, loading states, and demo feedback
 
 2. **Application and domain layer**
-   - Nutrition target calculations
+   - Nutrition and macro target calculations
    - Meal and workout logging
    - Pantry normalisation and unit conversion
-   - Receipt-image analysis
+   - Receipt-image analysis and submission processing
    - Shopping-plan generation and validation
    - London-local clock abstraction
 
@@ -130,7 +142,9 @@ The application is organised into the following areas:
    - Entity Framework Core with SQL Server
    - ASP.NET Identity tables and user relationships
    - Foreign keys, unique indexes, length limits, and database check constraints
-   - Retriable transactions for multi-step persistence
+   - Retryable transactions for multi-step persistence
+   - Optimistic concurrency control for pantry updates
+   - Idempotent receipt submissions backed by database uniqueness constraints
 
 4. **AI integration layer**
    - Lazily created OpenAI clients
@@ -145,7 +159,7 @@ The application is organised into the following areas:
 | Web application | .NET 9, ASP.NET Core MVC, Razor Views |
 | Authentication | ASP.NET Core Identity |
 | Data access | Entity Framework Core |
-| Database | SQL Server; SQLite for isolated automated tests |
+| Database | SQL Server, SQLite for isolated automated tests |
 | AI integration | OpenAI .NET SDK with structured JSON-schema output |
 | Front end | HTML, CSS, JavaScript, Bootstrap |
 | Testing | xUnit, `WebApplicationFactory`, EF Core SQLite, Coverlet |
@@ -158,6 +172,7 @@ The application is organised into the following areas:
 | `UsersInformation` | Profile, activity settings, goals, and calculated targets |
 | `FoodItem` | Normalised shared food identity and optional nutrition data |
 | `PantryItem` | User-owned food quantity and unit |
+| `ReceiptSubmission` | User-specific submission identifiers and payload hashes for duplicate detection |
 | `MealLogEntry` | Daily meal input and analysed nutrition totals |
 | `WorkoutLogEntry` | Workout description and analysed activity totals |
 | `ShoppingList` | User's current generated plan |
@@ -165,6 +180,8 @@ The application is organised into the following areas:
 | `ShoppingMealDay` | Daily meal details and nutrition totals |
 
 All user-owned records are scoped by the authenticated Identity user. Foreign keys, uniqueness rules, and check constraints reinforce that separation and reject invalid stored values.
+
+A `PantryVersion` property on the Identity user tracks pantry changes across manual edits and receipt imports.
 
 ## Security and Reliability
 
@@ -174,33 +191,42 @@ All user-owned records are scoped by the authenticated Identity user. Foreign ke
 - Passwordless, claim-identified demo account with read-only middleware
 - Demo restrictions on profile and Identity-management routes
 - Server-side input length, file size, file signature, enum, and numeric-range validation
-- AI inputs treated as untrusted data rather than instructions
+- AI inputs treated as untrusted data
 - Structured AI output with strict schema and domain-level validation
 - Per-user request quotas and operation-specific timeouts
-- Sanitised operational logs that use non-reversible user references
+- Sanitised AI logs that use non-reversible user references
 - Database foreign keys, unique indexes, and non-negative-value constraints
+- Optimistic concurrency checks to prevent lost pantry updates
+- Idempotent receipt processing using submission identifiers and SHA-256 payload hashes
+- Serializable transactions for receipt imports
 - Explicit cancellation and safe provider-failure handling
 
 ## Automated Tests
 
-The solution currently contains **55 xUnit test methods** across unit, integration, and end-to-end smoke test suites.
+The solution currently contains **64 xUnit test methods covering 103 test cases** across unit, integration, and end-to-end smoke test suites.
 
-Coverage includes:
+Test coverage includes the following areas.
 
-- nutrition target calculations and boundary inputs
-- pantry unit conversions and incompatible units
-- food-name normalisation
+- Nutrition target calculations and boundary inputs
+- Macro calculations across fitness goals, calorie targets, and training days
+- Pantry unit conversions and incompatible units
+- Missing and invalid pantry version handling
+- Food-name normalisation
 - AI input and response validation
 - AI request limits
 - Europe/London dates and daylight-saving transitions
-- receipt file signatures and size validation
-- demo read-only enforcement
-- account and return-URL security
-- database integrity and cross-user data isolation
-- meal-log replacement behaviour
-- login → profile → meal log → shopping plan smoke flow
+- Receipt file signatures and size validation
+- Equivalent and conflicting receipt submissions
+- Rejection of invalid receipt items
+- Demo read-only enforcement
+- Account and return-URL security
+- Database integrity and cross-user data isolation
+- Meal-log replacement behaviour
+- Login → profile → meal log → shopping plan smoke flow
 
-Run the complete suite with:
+Integration and smoke tests use an isolated SQLite database and test doubles for external services.
+
+Run the complete suite using the following command.
 
 ```bash
 dotnet test --configuration Release --collect:"XPlat Code Coverage"
@@ -208,16 +234,18 @@ dotnet test --configuration Release --collect:"XPlat Code Coverage"
 
 GitHub Actions restores, builds, and tests every pull request targeting `main`. Pushes to `main` are deployed to Azure only after the build and tests succeed.
 
+Test results and code coverage reports are uploaded as GitHub Actions artifacts.
+
 ## Running the Project Locally
 
 ### Prerequisites
 
 - [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
 - SQL Server or SQL Server LocalDB
-- [`dotnet-ef`](https://learn.microsoft.com/ef/core/cli/dotnet) command-line tool
+- [`dotnet-ef`](https://learn.microsoft.com/ef/core/cli/dotnet) command-line tool (9.x)
 - An OpenAI API key for live meal, workout, shopping-plan, and receipt analysis
 
-The read-only demo uses seeded results and does not require OpenAI to render.
+The read-only demo uses seeded results and does not require an OpenAI API key.
 
 ### 1. Clone and restore
 
@@ -229,7 +257,7 @@ dotnet restore
 
 ### 2. Configure development secrets
 
-The following example uses SQL Server LocalDB on Windows:
+The following example uses SQL Server LocalDB on Windows.
 
 ```bash
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=(localdb)\MSSQLLocalDB;Database=InTakeWise;Trusted_Connection=True;MultipleActiveResultSets=true" --project InTakeWise/InTakeWise.csproj
@@ -247,7 +275,7 @@ dotnet ef database update --project InTakeWise/InTakeWise.csproj --startup-proje
 ### 4. Run the application
 
 ```bash
-dotnet run --project InTakeWise/InTakeWise.csproj
+dotnet run --project InTakeWise/InTakeWise.csproj --launch-profile https
 ```
 
 Open the HTTPS address printed by ASP.NET Core in the terminal.
@@ -259,8 +287,13 @@ Open the HTTPS address printed by ASP.NET Core in the terminal.
 | `ConnectionStrings:DefaultConnection` | SQL Server connection string | Yes |
 | `OpenAI:ApiKey` or `OPENAI_API_KEY` | Enables live AI analysis and generation | For live AI only |
 | `Demo:Enabled` | Enables the seeded, read-only portfolio demo | No |
+| `Registration:ShowConfirmationLink` | Displays an account confirmation link for the portfolio build | No |
+| `RunMigrationsOnStartup` | Applies pending EF Core migrations during application startup | No |
+| `AiSafety` | Configures operation-specific timeouts, burst limits, and daily quotas | No |
 
-Optional OpenAI model selections and AI safety limits can also be changed through application configuration. Sensible defaults are included in `appsettings.json`.
+Optional OpenAI model selections can also be changed through application configuration.
+
+The current `appsettings.json` configuration allows 50 seconds for meal, workout, and receipt analysis, and 120 seconds for shopping-plan generation.
 
 ## Project Structure
 
@@ -270,9 +303,11 @@ Optional OpenAI model selections and AI safety limits can also be changed throug
 | `InTakeWise/Controllers` | MVC request and user-flow coordination |
 | `InTakeWise/Data` | EF Core context, migrations, and demo seeders |
 | `InTakeWise/Models` | Persisted domain entities |
-| `InTakeWise/Services` | Business logic, parsers, calculations, and AI integrations |
+| `InTakeWise/Services` | Business logic, parsers, calculations, receipt processing, and AI integrations |
 | `InTakeWise/Security` | Demo restrictions and AI-access guard |
+| `InTakeWise/Middleware` | Read-only demo enforcement and restricted-route handling |
 | `InTakeWise/Validation` | Shared application limits |
+| `InTakeWise/ViewModels` | Form inputs and presentation models |
 | `InTakeWise/Views` | Razor UI |
 | `InTakeWise/wwwroot` | CSS, JavaScript, and static assets |
 | `InTakeWise.Tests` | Unit, integration, infrastructure, and smoke tests |
@@ -284,6 +319,7 @@ Optional OpenAI model selections and AI safety limits can also be changed throug
 - InTakeWise is not a medical service and does not replace qualified nutritional or medical advice.
 - Live AI features send only the information required for the selected operation to OpenAI.
 - Receipt images are not persisted by InTakeWise after analysis.
+- Receipt submission identifiers and payload hashes are retained to prevent duplicate processing.
 - The current portfolio build does not use analytics or advertising cookies.
 - The public demo contains fictional data and does not perform live AI requests.
 
@@ -291,10 +327,10 @@ See the live application's [privacy page](https://intakewise.azurewebsites.net/H
 
 ## Current Limitations and Next Steps
 
-This repository is a portfolio application rather than a production health platform. The main next steps are:
+InTakeWise is a portfolio application. The main remaining improvements are listed below.
 
-- migrate from .NET 9 to .NET 10 LTS
-- add production email delivery and self-service account deletion
+- Migrate from .NET 9 to .NET 10 LTS
+- Add production email delivery and self-service account deletion
 
 ## Author
 
