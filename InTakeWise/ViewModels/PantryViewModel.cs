@@ -7,6 +7,10 @@ namespace InTakeWise.ViewModels
     public class PantryViewModel
     {
         public string? ReturnUrl { get; set; }
+
+        [Required]
+        public long? PantryVersion { get; set; }
+
         public List<PantryItemInputViewModel> Items { get; set; } = new();
     }
 

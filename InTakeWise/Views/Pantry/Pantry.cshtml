@@ -34,6 +34,13 @@
                     </div>
                 }
 
+                @if (TempData["PantryConflict"] is string conflict)
+                {
+                    <div class="menu-validation" role="alert">
+                        @conflict
+                    </div>
+                }
+
                 <form id="pantryForm"
                       asp-controller="Pantry"
                       asp-action="SavePantryInfo"
@@ -42,6 +49,7 @@
                     @Html.AntiForgeryToken()
 
                     <input type="hidden" asp-for="ReturnUrl" />
+                    <input type="hidden" asp-for="PantryVersion" />
 
                     @if (!ViewData.ModelState.IsValid)
                     {
@@ -130,7 +138,7 @@
         @await Component.InvokeAsync("FloatingBackButton", new
         {
             text = "BACK", fallbackUrl = Model.ReturnUrl ?? Url.Action("Index", "Home")
-                })
+        })
 
     </div>
 </div>

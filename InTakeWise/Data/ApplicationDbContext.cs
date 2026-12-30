@@ -29,6 +29,13 @@ namespace InTakeWise.Data
         {
             base.OnModelCreating(modelBuilder);
 
+            modelBuilder.Entity<IdentityUser>()
+                .Property<long>("PantryVersion")
+                .HasDefaultValue(0L)
+                .Metadata.SetAfterSaveBehavior(
+                    Microsoft.EntityFrameworkCore.Metadata
+                        .PropertySaveBehavior.Ignore);
+
             modelBuilder.Entity<UsersInformation>(entity =>
             {
                 entity.Property(x => x.ProfileUserName)

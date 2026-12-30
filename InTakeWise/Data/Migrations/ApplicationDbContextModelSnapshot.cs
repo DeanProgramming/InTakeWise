@@ -526,6 +526,11 @@ namespace InTakeWise.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<long>("PantryVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<string>("PasswordHash")
                         .HasColumnType("nvarchar(max)");
 

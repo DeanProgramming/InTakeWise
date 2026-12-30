@@ -91,6 +91,20 @@ public sealed class ReceiptSubmissionService(
             return new(status, Array.Empty<string>());
         }
 
+        var affectedRows = await db.Users
+            .Where(x => x.Id == userId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(
+                    x => EF.Property<long>(x, "PantryVersion"),
+                    x => EF.Property<long>(x, "PantryVersion") + 1),
+                cancellationToken);
+
+        if (affectedRows != 1)
+        {
+            throw new DbUpdateConcurrencyException(
+                "The pantry owner could not be found.");
+        }
+
         var names = rows.Select(x => FoodItemNameNormalizer.NormalizeName(x.Name)).ToArray();
         var foods = await db.FoodItems
             .Where(x => names.Contains(x.NormalizedName))

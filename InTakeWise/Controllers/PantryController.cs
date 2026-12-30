@@ -40,6 +40,11 @@ namespace InTakeWise.Controllers
             if (string.IsNullOrWhiteSpace(userId))
                 return Unauthorized();
 
+            var pantryVersion = await _db.Users
+            .Where(x => x.Id == userId)
+            .Select(x => EF.Property<long>(x, "PantryVersion"))
+            .SingleAsync();
+
             var items = await _db.PantryItems
                 .AsNoTracking()
                 .Include(x => x.FoodItem)
@@ -49,9 +54,9 @@ namespace InTakeWise.Controllers
 
             var model = new PantryViewModel
             {
-                ReturnUrl = Url.IsLocalUrl(returnUrl)
-                    ? returnUrl
-                    : Url.Action("Index", "Home"),
+                PantryVersion = pantryVersion,
+
+                ReturnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Action("Index", "Home"),
 
                 Items = items.Select(x => new PantryItemInputViewModel
                 {
@@ -77,6 +82,13 @@ namespace InTakeWise.Controllers
 
             if (user == null || string.IsNullOrWhiteSpace(userId))
                 return Unauthorized();
+
+            if (model.PantryVersion is not long expectedVersion || expectedVersion < 0)
+            {
+                TempData["PantryConflict"] = "Your pantry version is missing or invalid. Please review the latest items and try again.";
+
+                return RedirectToAction(nameof(Index));
+            }
 
             model.ReturnUrl = Url.IsLocalUrl(model.ReturnUrl)
                 ? model.ReturnUrl
@@ -159,6 +171,21 @@ namespace InTakeWise.Controllers
                         .Where(x => x.UserId == userId)
                         .ToListAsync(cancellationToken);
 
+                    var affectedRows = await db.Users
+                        .Where(x =>
+                            x.Id == userId &&
+                            EF.Property<long>(x, "PantryVersion") == expectedVersion)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(
+                                x => EF.Property<long>(x, "PantryVersion"),
+                                x => EF.Property<long>(x, "PantryVersion") + 1),
+                            cancellationToken);
+
+                    if (affectedRows == 0)
+                    {
+                        throw new DbUpdateConcurrencyException("The pantry has changed since it was loaded.");
+                    }
+
                     var keepIds = new HashSet<int>();
 
                     foreach (var row in mergedRows)
@@ -210,6 +237,19 @@ namespace InTakeWise.Controllers
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (DbUpdateConcurrencyException ex)
+            {
+                _logger.LogWarning(ex, "Pantry concurrency conflict for user {UserId}.", userId);
+
+                TempData["PantryConflict"] =
+                    "Your pantry has changed since you opened this page. " +
+                    "Your changes were not saved. " +
+                    "Please review the latest items and try again.";
+
+                return RedirectToAction(
+                    nameof(Index),
+                    new { returnUrl = model.ReturnUrl });
             }
             catch (DbUpdateException ex)
             {
