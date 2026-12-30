@@ -8,6 +8,31 @@ public sealed class PantryUnitServiceTests
     private readonly PantryUnitService _sut = new();
 
     [Fact]
+    public void MergeWithExisting_RejectsIncompatibleUnits()
+    {
+        // Arrange
+        var existingItems = new List<PantryQuantityItem>
+        {
+            new()
+            {
+                Quantity = 400m,
+                Unit = "g"
+            }
+        };
+
+        // Act
+        var result = _sut.MergeWithExisting("Tomatoes", 2m, "tins", existingItems);
+
+        // Assert
+        Assert.True(result.HasErrors);
+
+        var error = Assert.Single(result.Errors);
+
+        Assert.Contains("Tomatoes", error);
+        Assert.Contains("incompatible", error);
+    }
+
+    [Fact]
     public void MergeRowsByFoodName_CombinesMassAliasesAndPromotesToKilograms()
     {
         var result = _sut.MergeRowsByFoodName(
@@ -39,11 +64,7 @@ public sealed class PantryUnitServiceTests
     [Fact]
     public void MergeWithExisting_CombinesVolumeAndPromotesToLitres()
     {
-        var result = _sut.MergeWithExisting(
-            "Milk",
-            250m,
-            "ml",
-            [new PantryQuantityItem { Quantity = 1m, Unit = "litre" }]);
+        var result = _sut.MergeWithExisting("Milk", 250m, "ml", [new PantryQuantityItem { Quantity = 1m, Unit = "litre" }]);
 
         Assert.False(result.HasErrors);
         Assert.Equal(1.25m, result.Quantity);

@@ -85,10 +85,7 @@ public sealed class ReceiptSubmissionService(
             if (savedHash is null)
                 throw;
 
-            var status = savedHash.SequenceEqual(hash)
-                ? ReceiptSaveStatus.AlreadySaved
-                : ReceiptSaveStatus.Conflict;
-            return new(status, Array.Empty<string>());
+            return new(ComparePayloadHashes(savedHash, hash), Array.Empty<string>());
         }
 
         var affectedRows = await db.Users
@@ -154,14 +151,20 @@ public sealed class ReceiptSubmissionService(
         return new(ReceiptSaveStatus.Saved, Array.Empty<string>());
     }
 
-    private static byte[] ComputePayloadHash(IEnumerable<PantryItemInputViewModel> rows)
+    internal static ReceiptSaveStatus ComparePayloadHashes(byte[] savedHash, byte[] incomingHash)
+    {
+        return savedHash.SequenceEqual(incomingHash) ? ReceiptSaveStatus.AlreadySaved : ReceiptSaveStatus.Conflict;
+    }
+
+    internal static byte[] ComputePayloadHash(IEnumerable<PantryItemInputViewModel> rows)
     {
         // MergeRowsByFoodName has already converted units. Ignore row order,
         // decimal scale, casing and form fields that do not affect stock.
         var items = rows.Select(row => new
         {
             Name = FoodItemNameNormalizer.NormalizeName(row.Name),
-            Quantity = row.Quantity!.Value.ToString("G29", CultureInfo.InvariantCulture),
+            Quantity = row.Quantity!.Value.ToString(
+                "G29", CultureInfo.InvariantCulture),
             row.Unit
         }).OrderBy(item => item.Name, StringComparer.Ordinal);
 
