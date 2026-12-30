@@ -43,20 +43,20 @@ public sealed class AiLogResponseParser : IAiLogResponseParser
             MaximumMealSummaryCharacters,
             "Meal summary");
 
-        EnsureInRange(response.Calories.Value, 0, MaximumMealCalories, "Calories");
-        EnsureInRange(response.Protein.Value, 0, MaximumMacroGrams, "Protein");
-        EnsureInRange(response.Carbs.Value, 0, MaximumMacroGrams, "Carbs");
-        EnsureInRange(response.Fat.Value, 0, MaximumMacroGrams, "Fat");
-        EnsureInRange(response.Fiber.Value, 0, MaximumFiberGrams, "Fiber");
+        EnsureInRange(calories, 0, MaximumMealCalories, "Calories");
+        EnsureInRange(protein, 0, MaximumMacroGrams, "Protein");
+        EnsureInRange(carbs, 0, MaximumMacroGrams, "Carbs");
+        EnsureInRange(fat, 0, MaximumMacroGrams, "Fat");
+        EnsureInRange(fiber, 0, MaximumFiberGrams, "Fiber");
 
         return new MealAnalysisDto
         {
             Summary = response.Summary!.Trim(),
-            Calories = response.Calories.Value,
-            Protein = response.Protein.Value,
-            Carbs = response.Carbs.Value,
-            Fat = response.Fat.Value,
-            Fiber = response.Fiber.Value
+            Calories = calories,
+            Protein = protein,
+            Carbs = carbs,
+            Fat = fat,
+            Fiber = fiber
         };
     }
 
@@ -79,15 +79,15 @@ public sealed class AiLogResponseParser : IAiLogResponseParser
             MaximumIntensityCharacters,
             "Intensity");
 
-        EnsureInRange(response.DurationMinutes.Value, 1, MaximumWorkoutMinutes, "Duration minutes");
-        EnsureInRange(response.CaloriesBurned.Value, 0, MaximumWorkoutCalories, "Calories burned");
+        EnsureInRange(durationMinutes, 1, MaximumWorkoutMinutes, "Duration minutes");
+        EnsureInRange(caloriesBurned, 0, MaximumWorkoutCalories, "Calories burned");
 
         return new WorkoutAnalysisDto
         {
             ActivityType = response.ActivityType!.Trim(),
-            DurationMinutes = response.DurationMinutes.Value,
+            DurationMinutes = durationMinutes,
             Intensity = response.Intensity!.Trim(),
-            CaloriesBurned = response.CaloriesBurned.Value
+            CaloriesBurned = caloriesBurned
         };
     }
 
