@@ -216,8 +216,7 @@ namespace InTakeWise.Controllers
                 return RestartWizardAt(nameof(Step1));
             }
 
-            if (step2 == null ||
-                step2.EveryDayFitnessLevel == null)
+            if (step2 == null || !Enum.IsDefined(step2.EveryDayFitnessLevel))
             {
                 return RestartWizardAt(nameof(Step2));
             }
@@ -268,9 +267,7 @@ namespace InTakeWise.Controllers
                 return RestartWizardAt(nameof(Step1));
             }
 
-            if (step2 == null ||
-                step2.EveryDayFitnessLevel == null ||
-                !HasOnlyKnownGymDays(step2.ChosenGymDays))
+            if (step2 == null || !Enum.IsDefined(step2.EveryDayFitnessLevel) || !HasOnlyKnownGymDays(step2.ChosenGymDays))
             {
                 HttpContext.Session.Remove(step2Key);
                 return RestartWizardAt(nameof(Step2));

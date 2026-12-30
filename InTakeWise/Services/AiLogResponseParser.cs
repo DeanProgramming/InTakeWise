@@ -32,11 +32,11 @@ public sealed class AiLogResponseParser : IAiLogResponseParser
         var response = Deserialize<MealResponse>(json, "meal");
 
         EnsureRequiredText(response.Summary, "Meal summary");
-        EnsureRequired(response.Calories, "Calories");
-        EnsureRequired(response.Protein, "Protein");
-        EnsureRequired(response.Carbs, "Carbs");
-        EnsureRequired(response.Fat, "Fat");
-        EnsureRequired(response.Fiber, "Fiber");
+        var calories = GetRequiredInt(response.Calories, "Calories");
+        var protein = GetRequiredInt(response.Protein, "Protein");
+        var carbs = GetRequiredInt(response.Carbs, "Carbs");
+        var fat = GetRequiredInt(response.Fat, "Fat");
+        var fiber = GetRequiredInt(response.Fiber, "Fiber");
 
         EnsureTextLength(
             response.Summary!,
@@ -66,8 +66,8 @@ public sealed class AiLogResponseParser : IAiLogResponseParser
 
         EnsureRequiredText(response.ActivityType, "Activity type");
         EnsureRequiredText(response.Intensity, "Intensity");
-        EnsureRequired(response.DurationMinutes, "Duration minutes");
-        EnsureRequired(response.CaloriesBurned, "Calories burned");
+        var durationMinutes = GetRequiredInt(response.DurationMinutes, "Duration minutes");
+        var caloriesBurned = GetRequiredInt(response.CaloriesBurned, "Calories burned");
 
         EnsureTextLength(
             response.ActivityType!,
@@ -109,12 +109,9 @@ public sealed class AiLogResponseParser : IAiLogResponseParser
         }
     }
 
-    private static void EnsureRequired(int? value, string name)
+    private static int GetRequiredInt(int? value, string name)
     {
-        if (!value.HasValue)
-        {
-            throw new InvalidOperationException($"AI response is missing {name}.");
-        }
+        return value ?? throw new InvalidOperationException($"AI response is missing {name}.");
     }
 
     private static void EnsureRequiredText(string? value, string name)

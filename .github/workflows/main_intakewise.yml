@@ -25,10 +25,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '9.0.x'
 
@@ -43,7 +43,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: TestResults
@@ -53,7 +53,7 @@ jobs:
         run: dotnet publish InTakeWise/InTakeWise.csproj --configuration Release --no-build --output "${{ env.DOTNET_ROOT }}/myapp"
 
       - name: Upload application artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: .net-app
           path: ${{ env.DOTNET_ROOT }}/myapp
@@ -71,13 +71,13 @@ jobs:
 
     steps:
       - name: Download application artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: .net-app
           path: ./app
 
       - name: Login to Azure
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_BB75708435EC4B31BF5379DAED5D0773 }}
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_F6B830C0E07B422389D244B42D0B6586 }}

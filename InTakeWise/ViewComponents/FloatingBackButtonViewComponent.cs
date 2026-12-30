@@ -5,7 +5,7 @@ namespace InTakeWise.ViewComponents
 {
     public class FloatingBackButtonViewComponent : ViewComponent
     {
-        public IViewComponentResult Invoke(string text = "BACK", string fallbackUrl = null)
+        public IViewComponentResult Invoke(string text = "BACK", string? fallbackUrl = null)
         {
             var vm = new FloatingBackButtonViewModel
             {

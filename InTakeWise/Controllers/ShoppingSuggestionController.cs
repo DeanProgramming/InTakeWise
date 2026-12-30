@@ -91,7 +91,7 @@ public class ShoppingSuggestionController : Controller
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Unexpected shopping-plan failure. User={UserReference}; FailureType={FailureType}.", exception.GetType().Name);
+            _logger.LogError(exception, "Unexpected shopping-plan failure. User={UserReference}; FailureType={FailureType}.", AiLogSanitizer.UserReference(userId), exception.GetType().Name);
 
             return View("ShoppingSuggestion", new ShoppingSuggestionViewModel 
             { 
